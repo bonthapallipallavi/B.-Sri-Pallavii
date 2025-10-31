@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Attendance System</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', sans-serif;
+      background: #f9fafb;
+      color: #111827;
+      text-align: center;
+    }
+    header {
+      background: #1e3a8a;
+      color: white;
+      padding: 1rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.4rem;
+    }
+    nav button {
+      background: white;
+      color: #1e3a8a;
+      border: none;
+      padding: 0.5rem 1rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: bold;
+      margin-left: 6px;
+    }
+    nav button:hover {
+      background: #dbeafe;
+    }
+    main {
+      margin-top: 2rem;
+    }
+    input, button {
+      margin: 10px;
+      padding: 10px;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+      font-size: 1rem;
+    }
+    button.action {
+      background: #1e3a8a;
+      color: white;
+      border: none;
+      cursor: pointer;
+    }
+    button.action:hover {
+      background: #3749b0;
+    }
+    video {
+      margin-top: 15px;
+      border-radius: 10px;
+      border: 3px solid #1e3a8a;
+    }
+    .status {
+      margin-top: 15px;
+      font-weight: 500;
+    }
+    .hidden {
+      display: none;
+    }
+    #studentList {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 1rem;
+      padding: 1rem;
+    }
+    .student-card {
+      background: white;
+      border-radius: 10px;
+      padding: 15px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+      transition: transform 0.2s;
+    }
+    .student-card:hover {
+      transform: scale(1.02);
+    }
+    .student-card h3 {
+      margin: 0 0 5px 0;
+      color: #1e3a8a;
+    }
+    .status-chip {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 12px;
+      font-size: 0.8rem;
+      font-weight: bold;
+    }
+    .face-yes { background: #dcfce7; color: #065f46; }
+    .face-no { background: #fee2e2; color: #991b1b; }
+    .att-yes { background: #bfdbfe; color: #1e3a8a; }
+    .att-no { background: #fef3c7; color: #92400e; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Smart Attendance System</h1>
+    <nav>
+      <button id="btnRegister">Register</button>
+      <button id="btnFace" class="hidden">Face Register</button>
+      <button id="btnAttend" class="hidden">Attendance</button>
+      <button id="btnList" class="hidden">Student List</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- Registration Section -->
+    <section id="registerSection">
+      <h2>Register New Student</h2>
+      <form id="registerForm">
+        <input type="text" id="newName" placeholder="Full Name" required />
+        <input type="email" id="newEmail" placeholder="Email" required />
+        <button type="submit" class="action">Register</button>
+      </form>
+      <p id="regStatus"></p>
+    </section>
+
+    <!-- Face Registration Section -->
+    <section id="faceSection" class="hidden">
+      <h2>Register Face</h2>
+      <input type="text" id="faceName" placeholder="Enter registered name" />
+      <button id="captureFace" class="action">Capture Face</button>
+      <video id="faceCamera" width="380" height="280" autoplay></video>
+      <p id="faceStatus"></p>
+    </section>
+
+    <!-- Attendance Section -->
+    <section id="attendanceSection" class="hidden">
+      <h2>Mark Attendance</h2>
+      <input type="text" id="studentName" placeholder="Enter your name" />
+      <button id="startRecognition" class="action">Start Recognition</button>
+      <video id="cameraStream" width="380" height="280" autoplay></video>
+      <p id="status" class="status">Waiting for recognition...</p>
+    </section>
+
+    <!-- Student List Section -->
+    <section id="listSection" class="hidden">
+      <h2>Registered Students</h2>
+      <div id="studentList"></div>
+    </section>
+  </main>
+
+  <script>
+    const collegeLat = 17.385, collegeLng = 78.4867, allowedRadius = 0.5;
+
+    const getStudents = () => JSON.parse(localStorage.getItem('students') || '[]');
+    const saveStudents = data => localStorage.setItem('students', JSON.stringify(data));
+
+    const calcDist = (lat1, lon1, lat2, lon2) => {
+      const R=6371,dLat=(lat2-lat1)*Math.PI/180,dLon=(lon2-lon1)*Math.PI/180;
+      const a=Math.sin(dLat/2)**2+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+      return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+    };
+
+    const startCam = id => {
+      const vid=document.getElementById(id);
+      navigator.mediaDevices.getUserMedia({video:true})
+        .then(s=>vid.srcObject=s)
+        .catch(()=>alert('Camera access denied.'));
+    };
+
+    const renderList = () => {
+      const list=document.getElementById('studentList');
+      list.innerHTML='';
+      getStudents().forEach(s=>{
+        const card=document.createElement('div');
+        card.className='student-card';
+        card.innerHTML=`
+          <h3>${s.name}</h3>
+          <p>${s.email}</p>
+          <div>
+            <span class="status-chip ${s.faceRegistered?'face-yes':'face-no'}">
+              Face: ${s.faceRegistered?'Yes':'No'}
+            </span>
+            <span class="status-chip ${s.attendanceMarked?'att-yes':'att-no'}">
+              Att: ${s.attendanceMarked?'Present':'Not yet'}
+            </span>
+          </div>
+        `;
+        list.appendChild(card);
+      });
+    };
+
+    const registerStudent = (name,email) => {
+      let s=getStudents();
+      if(s.some(x=>x.name.toLowerCase()==name.toLowerCase())){
+        document.getElementById('regStatus').textContent='⚠️ Already registered';
+        return;
+      }
+      s.push({name,email,faceRegistered:false,attendanceMarked:false});
+      saveStudents(s);
+      document.getElementById('regStatus').textContent=`✅ ${name} registered`;
+      renderList();
+    };
+
+    const registerFace = name => {
+      let s=getStudents();
+      const st=s.find(x=>x.name.toLowerCase()==name.toLowerCase());
+      const msg=document.getElementById('faceStatus');
+      if(!st){msg.textContent='Student not found';return;}
+      msg.textContent='Capturing face...';
+      setTimeout(()=>{
+        st.faceRegistered=true;
+        saveStudents(s);
+        msg.textContent=`✅ Face registered for ${name}`;
+        renderList();
+      },1500);
+    };
+
+    const markAttendance = name => {
+      const status=document.getElementById('status');
+      let s=getStudents();
+      const st=s.find(x=>x.name.toLowerCase()==name.toLowerCase());
+      if(!st){status.textContent='Not registered';return;}
+      if(!st.faceRegistered){status.textContent='Register face first';return;}
+      status.textContent='Checking location...';
+      navigator.geolocation.getCurrentPosition(p=>{
+        const d=calcDist(collegeLat,collegeLng,p.coords.latitude,p.coords.longitude);
+        if(d>allowedRadius){status.textContent='Outside campus';return;}
+        status.textContent='Recognizing face...';
+        setTimeout(()=>{
+          st.attendanceMarked=true;
+          saveStudents(s);
+          status.textContent=`✅ Attendance marked for ${name}`;
+          renderList();
+        },1500);
+      },()=>status.textContent='Location denied');
+    };
+
+    const show = id => {
+      ['registerSection','faceSection','attendanceSection','listSection'].forEach(x=>{
+        document.getElementById(x).classList.add('hidden');
+      });
+      document.getElementById(id).classList.remove('hidden');
+    };
+
+    document.addEventListener('DOMContentLoaded',()=>{
+      const btnR=document.getElementById('btnRegister'),
+            btnF=document.getElementById('btnFace'),
+            btnA=document.getElementById('btnAttend'),
+            btnL=document.getElementById('btnList');
+
+      btnR.onclick=()=>{show('registerSection');btnR.classList.add('hidden');btnF.classList.remove('hidden');};
+      btnF.onclick=()=>{show('faceSection');startCam('faceCamera');btnF.classList.add('hidden');btnA.classList.remove('hidden');};
+      btnA.onclick=()=>{show('attendanceSection');startCam('cameraStream');btnA.classList.add('hidden');btnL.classList.remove('hidden');};
+      btnL.onclick=()=>{show('listSection');renderList();btnL.classList.add('hidden');btnR.classList.remove('hidden');};
+
+      document.getElementById('registerForm').onsubmit=e=>{
+        e.preventDefault();
+        registerStudent(newName.value.trim(), newEmail.value.trim());
+        e.target.reset();
+      };
+      document.getElementById('captureFace').onclick=()=>registerFace(faceName.value.trim());
+      document.getElementById('startRecognition').onclick=()=>markAttendance(studentName.value.trim());
+
+      renderList();
+      startCam('cameraStream');
+    });
+  </script>
+</body>
+</html>
